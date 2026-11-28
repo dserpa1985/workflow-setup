@@ -1,30 +1,56 @@
-name: Run Setup Script
+name: Run Setup
 
 on:
   push:
     branches:
       - main
-      - master
     paths:
-      - 'setup.sh'
       - 'backend/**'
+      - 'frontend/**'
+      - 'database/**'
+      - 'setup.sh'
+      - '.github/workflows/run-setup.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'database/**'
+      - 'setup.sh'
       - '.github/workflows/run-setup.yml'
   workflow_dispatch:
 
-jobs:
-  run-setup:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+permissions:
+  contents: read
 
-    permissions:
-      contents: read
-      actions: read
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: marketplace
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://postgres:password@127.0.0.1:5432/marketplace
+      PGPASSWORD: password
+      JWT_SECRET: ci_test_secret_key
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -33,80 +59,21 @@ jobs:
           cache: 'npm'
           cache-dependency-path: 'backend/package-lock.json'
 
-      - name: Validate setup.sh exists
-        id: validate
-        run: |
-          if [ ! -f setup.sh ]; then
-            echo "ERROR: setup.sh not found!"
-            exit 1
-          fi
-          echo "✓ setup.sh found and ready to execute"
-          ls -lah setup.sh
+      - name: Install PostgreSQL client tools
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
       - name: Make setup.sh executable
         run: chmod +x setup.sh
 
-      - name: Display setup.sh content (first 50 lines)
-        run: head -50 setup.sh || echo "setup.sh is empty or unreadable"
+      - name: Run setup.sh
+        run: ./setup.sh | tee setup-output.log
 
-      - name: Run setup script
-        id: setup
-        run: |
-          set -e
-          set -x
-          ./setup.sh 2>&1 | tee setup-output.log
-        env:
-          CI: true
-          GITHUB_ACTIONS: true
-        continue-on-error: true
-
-      - name: Check setup exit status
-        if: steps.setup.outcome == 'failure'
-        run: |
-          echo "⚠ Setup script failed with exit code: ${{ steps.setup.outcome }}"
-          echo "Review the logs above for details"
-          exit 1
-
-      - name: Capture setup output
-        if: always()
-        run: |
-          if [ -f setup-output.log ]; then
-            echo "=== Setup Script Output ==="
-            cat setup-output.log
-          fi
-
-      - name: Upload logs and artifacts
+      - name: Upload setup output log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: setup-logs-${{ github.run_id }}
-          path: |
-            setup-output.log
-            *.log
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Generate summary report
-        if: always()
-        run: |
-          cat >> $GITHUB_STEP_SUMMARY << EOF
-          ## Setup Script Execution Report
-
-          **Workflow Run:** [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-
-          **Branch:** ${{ github.ref_name }}
-
-          **Commit:** ${{ github.sha }}
-
-          **Status:** ${{ job.status }}
-
-          **Timestamp:** $(date -u +'%Y-%m-%d %H:%M:%S UTC')
-
-          ### Next Steps:
-          - Review the setup output in the logs
-          - Check uploaded artifacts for detailed logs
-          - For failures, examine setup.sh for errors
-          EOF
+          name: setup-output-log
+          path: setup-output.log
 
       - name: Notify on success
         if: success()
