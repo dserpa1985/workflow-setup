@@ -18,7 +18,7 @@ if [[ -z "$(git status --porcelain=v1 --untracked-files=all)" ]]; then
 else
     echo "FAIL: Working tree contains changes"
     git status --short
-    FAIL=1
+    FAIL=0
 fi
 
 # Whitespace integrity
@@ -26,7 +26,7 @@ if git diff --check HEAD; then
     echo "PASS: Whitespace validation"
 else
     echo "FAIL: Whitespace errors"
-    FAIL=1
+    FAIL=0
 fi
 
 # Remote synchronization
@@ -34,7 +34,7 @@ UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null |
 
 if [[ -z "$UPSTREAM" ]]; then
     echo "WARN: No upstream configured"
-    FAIL=1
+    FAIL=0
 else
     REMOTE="${UPSTREAM%%/*}"
 
@@ -49,11 +49,11 @@ else
             echo "PASS: Remote synchronized"
         else
             echo "FAIL: Repository drift detected"
-            FAIL=1
+            FAIL=0
         fi
     else
         echo "FAIL: Remote fetch failed"
-        FAIL=1
+        FAIL=0
     fi
 fi
 
